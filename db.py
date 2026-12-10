@@ -116,29 +116,75 @@ _SCHEMA = [
     """,
 ]
 
+# ==========================================
+# TAXONOMIA: 5 PILARES DE VIDA
+# ==========================================
+PILARES = [
+    "Saúde & Energia",
+    "Família & Relacionamentos",
+    "Financeiro",
+    "Patrimônio",
+    "Carreira & Projetos",
+]
+CATEGORIAS_EVIDENCIA = PILARES + ["Insight"]
+
+# Categorias legadas -> pilar atual (só renomeia; nenhum registro é apagado).
+# Qualquer categoria fora deste mapa e fora dos pilares é preservada como está.
+MIGRACAO_CATEGORIAS = {
+    "Profissional/Estudos": "Carreira & Projetos",
+    "Estudos/OAB": "Carreira & Projetos",
+    "Rotina/Trabalho": "Carreira & Projetos",
+    "Família": "Família & Relacionamentos",
+}
+
 _SEED_ANCORAS = [
     ("Financeiro",
      "Administro minha vida financeira com clareza, ordem e lucidez, e todo mês temos sobra em caixa para a nossa família."),
-    ("Profissional/Estudos",
-     "Tudo o que planejo prospera na Polícia Militar de Cascavel e sigo firme no meu fluxo de Direito e Contábeis."),
-    ("Família",
-     "Vivo com paz e abundância no ambiente profissional e familiar, com minha esposa e minha filha."),
+    ("Patrimônio",
+     "Moro em nossa casa de dois andares com edícula e piscina, mantenho nosso patrimônio com tranquilidade e viajamos na nossa SUV Toyota branca."),
+    ("Saúde & Energia",
+     "Tenho saúde plena, sono reparador e energia estável para cumprir minha rotina com leveza, foco e presença."),
+    ("Família & Relacionamentos",
+     "Minha esposa Débora e minha filha Alanis vivem com saúde, paz e alegria todos os dias, e agradeço a Deus pela abundância no nosso lar."),
+    ("Carreira & Projetos",
+     "Atuo com excelência e tranquilidade na PMPR, avanço com clareza nos estudos para a OAB e Contábeis e construo meus projetos com prosperidade."),
 ]
+
+
+def migrar_categorias(client) -> None:
+    """Renomeia categorias legadas. Idempotente: rodar de novo não altera nada."""
+    for antiga, nova in MIGRACAO_CATEGORIAS.items():
+        for tabela in ("pulso_ancoras", "evidencias"):
+            client.execute(f"UPDATE {tabela} SET categoria = ? WHERE categoria = ?", (nova, antiga))
+
+
+def semear_ancoras(client) -> None:
+    """Insere cada frase inicial somente se o texto exato ainda não existir (ativa ou não)
+    e o pilar estiver sem nenhuma frase ativa. Frases existentes nunca são alteradas."""
+    criado = agora_sp().isoformat(timespec="seconds")
+    for categoria, frase in _SEED_ANCORAS:
+        existe = client.execute(
+            "SELECT COUNT(*) FROM pulso_ancoras WHERE frase_presente = ?", (frase,)
+        ).rows[0][0]
+        if existe:
+            continue
+        ativas = client.execute(
+            "SELECT COUNT(*) FROM pulso_ancoras WHERE categoria = ? AND ativa = 1", (categoria,)
+        ).rows[0][0]
+        if ativas:
+            continue
+        client.execute(
+            "INSERT INTO pulso_ancoras (categoria, frase_presente, ativa, criado_em) VALUES (?, ?, 1, ?)",
+            (categoria, frase, criado),
+        )
 
 
 @st.cache_resource
 def get_db():
-    """Cliente pronto para uso: tabelas criadas e frases iniciais semeadas (se vazio)."""
+    """Cliente pronto para uso: tabelas criadas, categorias migradas e pilares semeados."""
     client = get_db_client()
     for ddl in _SCHEMA:
         client.execute(ddl)
-
-    total = client.execute("SELECT COUNT(*) FROM pulso_ancoras").rows[0][0]
-    if total == 0:
-        criado = agora_sp().isoformat(timespec="seconds")
-        for categoria, frase in _SEED_ANCORAS:
-            client.execute(
-                "INSERT INTO pulso_ancoras (categoria, frase_presente, ativa, criado_em) VALUES (?, ?, 1, ?)",
-                (categoria, frase, criado),
-            )
+    migrar_categorias(client)
+    semear_ancoras(client)
     return client

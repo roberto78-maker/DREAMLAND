@@ -10,7 +10,7 @@ from datetime import date
 
 import streamlit as st
 
-from db import agora_sp, get_db, mostrar_erro_conexao
+from db import CATEGORIAS_EVIDENCIA, PILARES, agora_sp, get_db, mostrar_erro_conexao
 
 st.set_page_config(page_title="Caderno & Pulso", page_icon="🌿", layout="centered")
 
@@ -39,8 +39,6 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 DIAS_SEMANA = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"]
-CATEGORIAS_ANCORA = ["Financeiro", "Profissional/Estudos", "Família"]
-CATEGORIAS_EVIDENCIA = ["Financeiro", "Estudos/OAB", "Rotina/Trabalho", "Insight"]
 
 
 def esc(texto) -> str:
@@ -216,13 +214,7 @@ with aba_pulso:
 
     with st.expander("Gerenciar frases-âncora"):
         mostrar_msg("msg_ancora")
-        st.selectbox(
-            "Categoria",
-            CATEGORIAS_ANCORA,
-            key="nova_cat",
-            accept_new_options=True,
-            help="Escolha uma categoria ou digite uma nova.",
-        )
+        st.selectbox("Pilar", PILARES, key="nova_cat")
         st.text_area("Frase no presente", key="nova_frase", height=90)
         st.button("Cadastrar frase", on_click=cb_nova_ancora)
 
@@ -251,7 +243,7 @@ with aba_radar:
     st.text_input("Sinal", key="ev_desc", placeholder="Ex.: sobrou R$ 200 no fim do mês sem esforço")
     c1, c2 = st.columns(2)
     with c1:
-        st.selectbox("Categoria", CATEGORIAS_EVIDENCIA, key="ev_cat")
+        st.selectbox("Pilar", CATEGORIAS_EVIDENCIA, key="ev_cat")
     with c2:
         st.date_input("Data", key="ev_data", format="DD/MM/YYYY")
     st.radio("Impacto", [1, 2, 3, 4, 5], horizontal=True, key="ev_impacto")
@@ -259,8 +251,13 @@ with aba_radar:
     mostrar_msg("msg_ev")
 
     st.divider()
+    # Categorias legadas não mapeadas continuam visíveis no filtro (nada fica oculto)
+    legadas = [
+        r[0] for r in db.execute("SELECT DISTINCT categoria FROM evidencias ORDER BY categoria").rows
+        if r[0] not in CATEGORIAS_EVIDENCIA
+    ]
     filtro = st.segmented_control(
-        "Filtrar", ["Todas"] + CATEGORIAS_EVIDENCIA, default="Todas", key="ev_filtro",
+        "Filtrar", ["Todas"] + CATEGORIAS_EVIDENCIA + legadas, default="Todas", key="ev_filtro",
         label_visibility="collapsed",
     )
     if filtro and filtro != "Todas":
